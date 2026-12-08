@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RÉVEILLON 2K27</title>
+<style>
+:root{--bg:#0b0b0c;--card:#16161a;--bd:#2a2a31;--or:#cc5500;--au:#d4af37;--tx:#f4f4f5;--mu:#9a9aa3;--ok:#3ecf8e;--er:#ef4444}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 400px at 85% -10%,#2f1707,transparent),var(--bg);color:var(--tx);font:15px system-ui,sans-serif}
+h1,h2,h3{font-family:Georgia,serif;margin:0}h1 span{color:var(--au)}h2{margin:18px 0 10px;color:var(--au)}
+header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:14px 18px;border-bottom:1px solid var(--bd)}
+nav{display:flex;gap:6px;padding:10px 18px;overflow-x:auto}main{padding:0 18px 40px;max-width:1200px;margin:auto}
+button,select,input{font:inherit;color:var(--tx);background:#1d1d22;border:1px solid var(--bd);border-radius:10px;padding:8px 12px}
+button{cursor:pointer;transition:.2s}button:hover{border-color:var(--or)}button.p,nav button.on{background:var(--or);border-color:var(--or)}button.d{color:var(--er)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;animation:f .4s}
+@keyframes f{from{opacity:0;transform:translateY(6px)}}
+.card small{color:var(--mu);display:block}.card b{font-size:20px;color:var(--au)}
+.bar{height:9px;background:#26262c;border-radius:9px;overflow:hidden;margin:4px 0 10px}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--or),var(--au));transition:width .6s}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:900px}td,th{padding:8px;border-bottom:1px solid var(--bd);text-align:left;vertical-align:middle}th{color:var(--mu);font-weight:500;font-size:12px}
+td input{width:78px;padding:5px 7px}td img,.ph{width:44px;height:44px;border-radius:10px;object-fit:cover;background:#26262c;display:block}
+.tag{padding:3px 9px;border-radius:20px;font-size:11px;border:1px solid var(--bd)}.PAGO,.COMPRADO{color:var(--ok)}.PARCIAL,.PARCIALMENTE{color:var(--au)}.PENDENTE{color:var(--mu)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.row input,.row select{flex:1;min-width:120px}
+dialog{background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:18px;width:min(440px,94vw)}dialog::backdrop{background:#000a}
+dialog input,dialog select{width:100%;margin:5px 0}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);padding:10px 16px;border-radius:12px;background:#222;border:1px solid var(--au);display:none;z-index:9}
+#toast.e{border-color:var(--er)}.mu{color:var(--mu)}.ok{color:var(--ok)}
+</style></head><body>
+<header><h1>RÉVEILLON <span>2K27</span></h1>
+<div class="row" style="margin:0;align-items:center"><span id="conn" class="mu">○</span><b id="who"></b>
+<button onclick="refresh()">↻</button><button id="adm" onclick="admin()">Admin</button><button onclick="out()">Sair</button></div></header>
+<nav id="nav"></nav><main id="view"></main><div id="toast"></div>
+<dialog id="dlg"><form onsubmit="saveProd(event)"><h3>Novo produto</h3>
+<input type="file" name="photo" accept="image/*"><input name="name" placeholder="Nome (ex.: Coca-Cola 2L)" required>
+<input name="category" placeholder="Categoria"><input name="brand" placeholder="Marca">
+<input name="qty" type="number" min="1" placeholder="Quantidade desejada" required>
+<input name="tenda" inputmode="decimal" placeholder="Preço Tenda (opcional)"><input name="spani" inputmode="decimal" placeholder="Preço Spani (opcional)">
+<div class="row"><button class="p">Salvar</button><button type="button" onclick="dlg.close()">Cancelar</button></div></form></dialog>
+
+<script type="module">
+import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+const SB_URL='https://lppamlhzldbrcnhjwmfh.supabase.co', SB_KEY='sb_publishable_Aq_Twj6RHfxAovBLd1em2Q_gnHbncYv'; // a anon key é pública por design; a segurança está no RLS
+const sb=createClient(SB_URL,SB_KEY), $=s=>document.querySelector(s), NAMES=['GUI','JOSE','ENZO','ISAAC','NIKÃO'];
+const S={me:null,admin:false,tab:'dash',products:[],expenses:[],payments:[],parts:[],acts:[],budget:0,q:'',fc:'',fs:'',fst:''};
+const brl=c=>(c/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const cents=s=>s===''||s==null?null:Math.round(Number(String(s).replace(',','.'))*100);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const split=(t,n)=>{const b=Math.floor(t/n),r=t-b*n;return Array.from({length:n},(_,i)=>b+(i<r?1:0))}; // soma exata
+const toast=(m,e)=>{const t=$('#toast');t.textContent=m;t.className=e?'e':'';t.style.display='block';setTimeout(()=>t.style.display='none',3000)};
+const bad=e=>e?(toast(e.message,1),true):false;
+const shrink=f=>new Promise(r=>{const i=new Image();i.onload=()=>{const k=Math.min(1,800/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);c.toBlob(r,'image/jpeg',.8)};i.src=URL.createObjectURL(f)});
+Object.assign(window,{cents,dlg:$('#dlg')});
+
+async function boot(){
+  const {data:{session}}=await sb.auth.getSession();
+  if(!session){const {error}=await sb.auth.signInAnonymously();if(bad(error))return}
+  const {data:m}=await sb.from('members').select('name,is_admin').maybeSingle();
+  if(m){S.me=m.name;S.admin=m.is_admin;start()}else login();
+}
+function login(){
+  $('#nav').innerHTML='';$('#who').textContent='';
+  $('#view').innerHTML=`<h2>Entrar</h2><div class="card"><small>Código de acesso</small><input id="code" type="password" style="width:100%;margin:8px 0" autocomplete="off">
+  <small>Quem é você?</small><div class="row">${NAMES.map(n=>`<button onclick="join('${n}')">${n}</button>`).join('')}</div></div>`;
+}
+window.join=async n=>{const {error}=await sb.rpc('join_party',{p_code:$('#code').value,p_name:n});if(!bad(error))boot()};
+window.admin=async()=>{if(S.admin)return toast('Você já é administrador');const pw=prompt('Senha de administrador');if(!pw)return;
+  const {error}=await sb.rpc('claim_admin',{p_pw:pw});if(bad(error))return;S.admin=true;toast('Modo administrador ativo');render()};
+window.out=async()=>{await sb.auth.signOut();location.reload()};
+
+let tm;const later=()=>{clearTimeout(tm);tm=setTimeout(load,150)};
+async function start(){
+  $('#who').textContent=S.me+(S.admin?' ★':'');await load();
+  sb.channel('r').on('postgres_changes',{event:'*',schema:'public'},later).subscribe(s=>{$('#conn').innerHTML=s==='SUBSCRIBED'?'<span class="ok">● ao vivo</span>':'○ reconectando'});
+}
+async function load(){
+  const T=(t,o)=>sb.from(t).select('*').order(o,{ascending:o==='name'||o==='id'});
+  const [p,e,y,pa,a,s]=await Promise.all([T('products','name'),T('expenses','created_at'),T('payments','created_at'),T('participants','id'),
+    sb.from('activity').select('*').order('created_at',{ascending:false}).limit(40),sb.from('settings').select('*').single()]);
+  const er=[p,e,y,pa,a,s].find(x=>x.error);if(er)return bad(er.error);
+  Object.assign(S,{products:p.data,expenses:e.data,payments:y.data,parts:pa.data,acts:a.data,budget:s.data.budget_cents});
+  if(/INPUT|SELECT/.test(document.activeElement?.tagName)&&$('#view').contains(document.activeElement))S.pend=1;else render();
+}
+document.addEventListener('focusout',()=>{if(S.pend){S.pend=0;setTimeout(render,80)}});
+window.refresh=()=>load().then(()=>toast('Atualizado'));
+
+function calc(){
+  const P=S.products.map(p=>{const t=p.price_tenda_cents,s=p.price_spani_cents,h=[t,s].filter(x=>x!=null),min=h.length?Math.min(...h):null;
+    const best=min==null?null:(t===min?'Tenda':'Spani'),sav=t!=null&&s!=null?Math.abs(t-s):0,st=p.chosen_store||best,up=st==='Tenda'?t:st==='Spani'?s:null;
+    const status=p.qty_bought>=p.qty_wanted&&p.qty_wanted>0?'COMPRADO':p.qty_bought>0?'PARCIALMENTE COMPRADO':'PENDENTE';
+    return{...p,min,best,sav,tsav:sav*p.qty_wanted,st,up,spent:(up??0)*p.qty_bought,est:(min??0)*p.qty_wanted,status}});
+  const sum=(a,f)=>a.reduce((x,y)=>x+f(y),0),extras=sum(S.expenses,x=>x.amount_cents),spent=sum(P,p=>p.spent),owed=spent+extras;
+  const shares=split(owed,S.parts.length||5),paid=S.parts.map(p=>sum(S.payments.filter(y=>y.participant_id===p.id),y=>y.amount_cents));
+  return{P,extras,spent,owed,shares,paid,est:sum(P,p=>p.est),sav:sum(P,p=>p.tsav),
+    sT:sum(P.filter(p=>p.st==='Tenda'),p=>p.spent),sS:sum(P.filter(p=>p.st==='Spani'),p=>p.spent),
+    done:P.filter(p=>p.status==='COMPRADO').length,coll:sum(paid,x=>x)}
+}
+const bar=(l,v,m)=>`<small>${l}</small><div class="bar"><i style="width:${m>0?Math.min(100,v/m*100):0}%"></i></div>`;
+const card=(l,v)=>`<div class="card"><small>${l}</small><b>${v}</b></div>`;
+const stt=(d,v)=>d>0&&v>=d?'PAGO':v>0?'PARCIAL':'PENDENTE';
+
+function render(){
+  if(!S.me)return;const c=S.c=calc();
+  $('#nav').innerHTML=[['dash','Dashboard'],['prod','Produtos'],['fin','Financeiro'],['hist','Atividade']].map(([k,l])=>`<button class="${S.tab===k?'on':''}" onclick="S.tab='${k}';render()">${l}</button>`).join('');
+  $('#view').innerHTML={dash,prod,fin,hist}[S.tab](c);
+}
+Object.assign(window,{S,render});
+
+function dash(c){const n=c.P.length;return`<h2>Visão geral</h2><div class="grid">
+${card('Total estimado',brl(c.est))}${card('Total gasto',brl(c.spent))}${card('Orçamento disponível',brl(S.budget-c.owed))}
+${card('Produtos cadastrados',n)}${card('Produtos comprados',c.done+' / '+n)}${card('Economia (comparando mercados)',brl(c.sav))}
+${card('Total arrecadado',brl(c.coll))}${card('Ainda pendente',brl(Math.max(0,c.owed-c.coll)))}${card('Valor individual (média)',brl(Math.round(c.owed/(S.parts.length||5))))}</div>
+<h2>Progresso</h2><div class="card">${bar('Compras: '+c.done+' de '+n,c.done,n)}${bar('Arrecadação: '+brl(c.coll)+' de '+brl(c.owed),c.coll,c.owed)}
+${bar('Gasto no Tenda: '+brl(c.sT),c.sT,Math.max(c.sT,c.sS))}${bar('Gasto no Spani: '+brl(c.sS),c.sS,Math.max(c.sT,c.sS))}
+${bar('Orçamento usado: '+brl(c.owed)+' de '+brl(S.budget),c.owed,S.budget)}</div>
+<h2>Por participante</h2><div class="card">${S.parts.map((p,i)=>bar(`${p.name}: ${brl(c.paid[i])} de ${brl(c.shares[i])}`,c.paid[i],c.shares[i])).join('')}</div>
+<h2>Atividades recentes</h2><div class="card">${S.acts.slice(0,6).map(a=>`<div><b>${esc(a.who)}</b> <span class="mu">${esc(a.action)} ${esc(a.detail)} · ${new Date(a.created_at).toLocaleString('pt-BR')}</span></div>`).join('')||'<span class="mu">Sem atividades</span>'}</div>`}
+
+function rows(){const c=S.c,q=S.q.toLowerCase();
+  return c.P.filter(p=>(!S.fc||p.category===S.fc)&&(!S.fs||p.st===S.fs)&&(!S.fst||p.status===S.fst)&&(`${p.name} ${p.brand||''}`.toLowerCase().includes(q)))
+  .map(p=>`<tr><td>${p.photo_url?`<img src="${esc(p.photo_url)}" loading="lazy">`:'<div class="ph"></div>'}</td>
+<td><b>${esc(p.name)}</b><br><small class="mu">${esc(p.brand||'')} · ${esc(p.category||'')}</small></td>
+<td><input type="number" min="0" value="${p.qty_wanted}" onchange="upd('${p.id}','qty_wanted',+this.value)"></td>
+<td><input type="number" min="0" value="${p.qty_bought}" onchange="upd('${p.id}','qty_bought',+this.value)"></td>
+<td><input value="${p.price_tenda_cents==null?'':(p.price_tenda_cents/100).toFixed(2)}" inputmode="decimal" onchange="upd('${p.id}','price_tenda_cents',cents(this.value))"></td>
+<td><input value="${p.price_spani_cents==null?'':(p.price_spani_cents/100).toFixed(2)}" inputmode="decimal" onchange="upd('${p.id}','price_spani_cents',cents(this.value))"></td>
+<td>${p.min==null?'—':brl(p.min)}<br><small class="mu">${p.best||''}</small></td><td>${brl(p.sav)}<br><small class="mu">total ${brl(p.tsav)}</small></td>
+<td><select onchange="upd('${p.id}','chosen_store',this.value||null)"><option value="">Auto${p.best?' ('+p.best+')':''}</option><option ${p.chosen_store==='Tenda'?'selected':''}>Tenda</option><option ${p.chosen_store==='Spani'?'selected':''}>Spani</option></select></td>
+<td>${p.up==null?'—':brl(p.up)}<br><small class="mu">${brl(p.spent)}</small></td>
+<td><span class="tag ${p.status.split(' ')[0]}">${p.status}</span><br><small class="mu">${esc(p.updated_by||'')}</small></td>
+<td>${S.admin?`<button class="d" onclick="del('products','${p.id}')">✕</button>`:''}</td></tr>`).join('')||'<tr><td colspan="12" class="mu">Nenhum produto</td></tr>'}
+function prod(c){const cats=[...new Set(c.P.map(p=>p.category).filter(Boolean))];
+  return`<h2>Produtos e comparação</h2><div class="row"><input id="q" placeholder="Buscar produto ou marca" value="${esc(S.q)}" oninput="S.q=this.value;document.getElementById('tb').innerHTML=rows()">
+<select onchange="S.fc=this.value;render()"><option value="">Categoria</option>${cats.map(x=>`<option ${S.fc===x?'selected':''}>${esc(x)}</option>`).join('')}</select>
+<select onchange="S.fs=this.value;render()"><option value="">Mercado</option>${['Tenda','Spani'].map(x=>`<option ${S.fs===x?'selected':''}>${x}</option>`).join('')}</select>
+<select onchange="S.fst=this.value;render()"><option value="">Status</option>${['PENDENTE','PARCIALMENTE COMPRADO','COMPRADO'].map(x=>`<option ${S.fst===x?'selected':''}>${x}</option>`).join('')}</select>
+<button class="p" onclick="dlg.showModal()">+ Produto</button></div>${bar('Progresso da lista',c.done,c.P.length)}
+<div class="tw"><table><thead><tr><th></th><th>Produto</th><th>Desejada</th><th>Comprada</th><th>Tenda R$</th><th>Spani R$</th><th>Menor preço</th><th>Economia/un.</th><th>Mercado</th><th>Unit. / gasto</th><th>Status</th><th></th></tr></thead><tbody id="tb">${rows()}</tbody></table></div>`}
+window.rows=rows;
+
+function fin(c){return`<h2>Financeiro</h2><div class="grid">${card('Total previsto',brl(c.est))}${card('Total gasto (produtos)',brl(c.spent))}${card('Total no Tenda',brl(c.sT))}${card('Total no Spani',brl(c.sS))}
+${card('Economia obtida',brl(c.sav))}${card('Despesas adicionais',brl(c.extras))}${card('Saldo do orçamento',brl(S.budget-c.owed))}${card('Total a dividir',brl(c.owed))}</div>
+${S.admin?`<div class="row"><input id="bud" inputmode="decimal" placeholder="Orçamento (R$)" value="${(S.budget/100).toFixed(2)}"><button onclick="setBud()">Salvar orçamento</button>
+<button onclick="secret('code')">Trocar código de acesso</button><button onclick="secret('admin')">Trocar senha admin</button><button onclick="exp()">Exportar CSV</button></div>`:''}
+<h2>Despesas extras</h2><form class="row" onsubmit="addExp(event)"><input name="d" placeholder="Gelo, carvão, copos..." required><input name="v" inputmode="decimal" placeholder="Valor R$" required><button class="p">Adicionar</button></form>
+<div class="card">${S.expenses.map(x=>`<div class="row" style="margin:4px 0;justify-content:space-between"><span>${esc(x.description)} <small class="mu">${esc(x.created_by||'')}</small></span><span>${brl(x.amount_cents)} ${S.admin?`<button class="d" onclick="del('expenses','${x.id}')">✕</button>`:''}</span></div>`).join('')||'<span class="mu">Nenhuma</span>'}</div>
+<h2>Divisão entre os ${S.parts.length}</h2><form class="row" onsubmit="addPay(event)"><select name="p">${S.parts.map(p=>`<option value="${p.id}">${p.name}</option>`).join('')}</select><input name="v" inputmode="decimal" placeholder="Pagamento R$" required><button class="p">Registrar pagamento</button></form>
+<div class="tw"><table style="min-width:640px"><thead><tr><th>Nome</th><th>Deve</th><th>Pago</th><th>Restante</th><th>Status</th><th>Histórico</th></tr></thead><tbody>
+${S.parts.map((p,i)=>{const s=stt(c.shares[i],c.paid[i]);return`<tr><td><b>${p.name}</b></td><td>${brl(c.shares[i])}</td><td>${brl(c.paid[i])}</td><td>${brl(Math.max(0,c.shares[i]-c.paid[i]))}</td><td><span class="tag ${s}">${s}</span></td>
+<td>${S.payments.filter(y=>y.participant_id===p.id).map(y=>`<div><small class="mu">${new Date(y.created_at).toLocaleDateString('pt-BR')}</small> ${brl(y.amount_cents)} ${S.admin?`<button class="d" onclick="del('payments','${y.id}')">✕</button>`:''}</div>`).join('')}</td></tr>`}).join('')}</tbody></table></div>`}
+function hist(){return`<h2>Histórico de alterações</h2><div class="card">${S.acts.map(a=>`<div><b>${esc(a.who)}</b> ${esc(a.action)} <span class="mu">${esc(a.detail)} · ${new Date(a.created_at).toLocaleString('pt-BR')}</span></div>`).join('')}</div>`}
+
+window.upd=async(id,f,v)=>{bad((await sb.from('products').update({[f]:v}).eq('id',id)).error)};
+window.del=async(t,id)=>{if(confirm('Excluir este registro? Não dá para desfazer.'))bad((await sb.from(t).delete().eq('id',id)).error)};
+window.addExp=async e=>{e.preventDefault();const f=new FormData(e.target),v=cents(f.get('v'));if(!(v>0))return toast('Valor inválido',1);
+  if(!bad((await sb.from('expenses').insert({description:f.get('d').trim(),amount_cents:v})).error)){e.target.reset();toast('Despesa registrada')}};
+window.addPay=async e=>{e.preventDefault();const f=new FormData(e.target),v=cents(f.get('v'));if(!(v>0))return toast('Valor inválido',1);
+  if(!bad((await sb.from('payments').insert({participant_id:+f.get('p'),amount_cents:v})).error)){e.target.reset();toast('Pagamento registrado')}};
+window.setBud=async()=>{const v=cents($('#bud').value);if(!(v>=0))return toast('Valor inválido',1);bad((await sb.from('settings').update({budget_cents:v}).eq('id',1)).error)};
+window.secret=async k=>{const v=prompt(k==='code'?'Novo código de acesso (mín. 6)':'Nova senha de admin (mín. 6)');if(v&&!bad((await sb.rpc('admin_set_secret',{kind:k,val:v})).error))toast('Atualizado')};
+window.saveProd=async e=>{e.preventDefault();const f=new FormData(e.target),file=f.get('photo');let url=null;
+  if(file&&file.size){const b=await shrink(file),path=crypto.randomUUID()+'.jpg',u=await sb.storage.from('produtos').upload(path,b,{contentType:'image/jpeg'});
+    if(bad(u.error))return;url=sb.storage.from('produtos').getPublicUrl(path).data.publicUrl}
+  const r=await sb.from('products').insert({name:f.get('name').trim(),category:f.get('category').trim()||null,brand:f.get('brand').trim()||null,qty_wanted:+f.get('qty')||1,
+    price_tenda_cents:cents(f.get('tenda')),price_spani_cents:cents(f.get('spani')),photo_url:url});
+  if(!bad(r.error)){dlg.close();e.target.reset();toast('Produto cadastrado')}};
+window.exp=()=>{const c=S.c,d=x=>x==null?'':(x/100).toFixed(2).replace('.',','),L=[['PRODUTOS'],['Nome','Categoria','Marca','Desejada','Comprada','Tenda','Spani','Mercado','Gasto','Status'],
+  ...c.P.map(p=>[p.name,p.category,p.brand,p.qty_wanted,p.qty_bought,d(p.price_tenda_cents),d(p.price_spani_cents),p.st,d(p.spent),p.status]),[],['DESPESAS EXTRAS'],...S.expenses.map(x=>[x.description,d(x.amount_cents),x.created_by]),[],
+  ['DIVISÃO','Deve','Pago'],...S.parts.map((p,i)=>[p.name,d(c.shares[i]),d(c.paid[i])]),[],['PAGAMENTOS'],...S.payments.map(y=>[S.parts.find(p=>p.id===y.participant_id)?.name,d(y.amount_cents),y.created_by,y.created_at])];
+  const csv='\ufeff'+L.map(r=>r.map(x=>`"${String(x??'').replace(/"/g,'""')}"`).join(';')).join('\n'),a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='reveillon-2k27.csv';a.click()};
+boot();
+</script></body></html>
